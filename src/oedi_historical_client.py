@@ -112,11 +112,21 @@ class OediHistoricalClient:
             **kwargs,
         )
 
-    async def list_csv_files(self, site_id: int) -> list[dict[str, Any]]:
+    async def list_csv_files(
+        self,
+        site_id: int,
+        folder: str | None = None,
+        exclude_patterns: tuple[str, ...] = (),
+    ) -> list[dict[str, Any]]:
         """List all CSV files in a site's data folder via S3 ListObjectsV2.
 
         Args:
             site_id: PVDAQ site identifier.
+            folder: OEDI folder name under the historical prefix. Defaults to
+                ``{site_id}_OEDI``; e.g. ``7333_5_min_OEDI`` for the 5-minute
+                variant of site 7333.
+            exclude_patterns: Substrings; a CSV whose file name contains any of
+                them is skipped.
 
         Returns:
             List of dicts with ``key``, ``size``, and ``last_modified``
@@ -125,7 +135,7 @@ class OediHistoricalClient:
         Raises:
             OediHistoricalAccessError: If the listing fails after retries.
         """
-        prefix = f"{self._historical_prefix}/{site_id}_OEDI/data/"
+        prefix = f"{self._historical_prefix}/{folder or f'{site_id}_OEDI'}/data/"
         files: list[dict[str, Any]] = []
         continuation_token: str | None = None
 
@@ -158,6 +168,8 @@ class OediHistoricalClient:
 
                 key = key_el.text
                 if not key.endswith(".csv"):
+                    continue
+                if any(p in key.rsplit("/", 1)[-1] for p in exclude_patterns):
                     continue
 
                 files.append(

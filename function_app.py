@@ -371,7 +371,13 @@ async def historical_dispatcher(timer: func.TimerRequest) -> None:
     ):
         for site_id in config.pvdaq_historical_site_ids:
             try:
-                discovered = await oedi_client.list_csv_files(site_id)
+                discovered = await oedi_client.list_csv_files(
+                    site_id,
+                    folder=config.pvdaq_historical_site_folders.get(site_id),
+                    exclude_patterns=config.pvdaq_historical_exclude_files.get(
+                        site_id, ()
+                    ),
+                )
             except OediHistoricalAccessError as exc:
                 logger.error(
                     "Failed to list files for site %d: %s",
@@ -644,7 +650,7 @@ async def historical_worker(msg: func.ServiceBusMessage) -> None:
                 "source": {
                     "source": "pvdaq",
                     "source_type": "s3_public",
-                    "endpoint": f"pvdaq/2023-solar-data-prize/{site_id}_OEDI/data/",
+                    "endpoint": f"{PurePosixPath(s3_key).parent}/",
                     "provider": "NREL",
                     "region": "us-east-1",
                 },

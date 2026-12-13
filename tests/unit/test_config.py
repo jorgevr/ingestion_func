@@ -206,6 +206,66 @@ class TestHistoricalSiteIdsParsing:
             load_historical_config()
 
 
+class TestSiteFolderVariantsAndExcludes:
+    """``<id>:<variant>`` site entries and PVDAQ_HISTORICAL_EXCLUDE_FILES."""
+
+    def test_variant_entry_keeps_integer_id_and_sets_folder(self) -> None:
+        env = _historical_env()
+        env["PVDAQ_HISTORICAL_SITE_IDS"] = "9068, 7333:5_min"
+        with patch.dict(os.environ, env, clear=True):
+            cfg = load_historical_config()
+
+        assert cfg.pvdaq_historical_site_ids == [9068, 7333]
+        assert cfg.pvdaq_historical_site_folders == {7333: "7333_5_min_OEDI"}
+
+    def test_plain_entries_have_no_folder_override(self) -> None:
+        with patch.dict(os.environ, _historical_env(), clear=True):
+            cfg = load_historical_config()
+
+        assert cfg.pvdaq_historical_site_folders == {}
+        assert cfg.pvdaq_historical_exclude_files == {}
+
+    def test_duplicate_site_id_raises(self) -> None:
+        env = _historical_env()
+        env["PVDAQ_HISTORICAL_SITE_IDS"] = "7333,7333:5_min"
+        with (
+            patch.dict(os.environ, env, clear=True),
+            pytest.raises(ConfigurationError, match="more than once"),
+        ):
+            load_historical_config()
+
+    @pytest.mark.parametrize("entry", ["7333:", "7333:5 min", "7333:5/min"])
+    def test_invalid_variant_raises(self, entry: str) -> None:
+        env = _historical_env()
+        env["PVDAQ_HISTORICAL_SITE_IDS"] = entry
+        with (
+            patch.dict(os.environ, env, clear=True),
+            pytest.raises(ConfigurationError, match="invalid variant"),
+        ):
+            load_historical_config()
+
+    def test_exclude_files_parsed_per_site(self) -> None:
+        env = _historical_env()
+        env["PVDAQ_HISTORICAL_EXCLUDE_FILES"] = "7333:_dc_, 7333:_tmp_, 9069:Combiner"
+        with patch.dict(os.environ, env, clear=True):
+            cfg = load_historical_config()
+
+        assert cfg.pvdaq_historical_exclude_files == {
+            7333: ("_dc_", "_tmp_"),
+            9069: ("Combiner",),
+        }
+
+    @pytest.mark.parametrize("raw", ["_dc_", "7333", "7333:", "abc:_dc_", "0:_dc_"])
+    def test_invalid_exclude_files_raises(self, raw: str) -> None:
+        env = _historical_env()
+        env["PVDAQ_HISTORICAL_EXCLUDE_FILES"] = raw
+        with (
+            patch.dict(os.environ, env, clear=True),
+            pytest.raises(ConfigurationError, match="PVDAQ_HISTORICAL_EXCLUDE_FILES"),
+        ):
+            load_historical_config()
+
+
 class TestHistoricalMissingRequired:
     """Tests that missing required historical settings raise ConfigurationError."""
 

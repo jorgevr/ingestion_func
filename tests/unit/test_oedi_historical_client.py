@@ -59,6 +59,84 @@ class TestListCsvFiles:
 
     @respx.mock
     @pytest.mark.asyncio
+    async def test_folder_override_changes_listing_prefix(
+        self, client: OediHistoricalClient
+    ) -> None:
+        key = f"{PREFIX}/7333_5_min_OEDI/data/7333_5_min_ac_20160101_20161231.csv"
+        route = respx.get(BUCKET_URL).mock(
+            return_value=httpx.Response(
+                200,
+                text=_s3_xml_response([(key, 127, "2025-01-01T00:00:00.000Z")]),
+            )
+        )
+
+        files = await client.list_csv_files(7333, folder="7333_5_min_OEDI")
+
+        assert [f["key"] for f in files] == [key]
+        assert (
+            route.calls.last.request.url.params["prefix"]
+            == f"{PREFIX}/7333_5_min_OEDI/data/"
+        )
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_default_folder_is_site_id_oedi(
+        self, client: OediHistoricalClient
+    ) -> None:
+        route = respx.get(BUCKET_URL).mock(
+            return_value=httpx.Response(200, text=_s3_xml_response([]))
+        )
+
+        await client.list_csv_files(9068)
+
+        assert (
+            route.calls.last.request.url.params["prefix"] == f"{PREFIX}/9068_OEDI/data/"
+        )
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_exclude_patterns_skip_matching_file_names_only(
+        self, client: OediHistoricalClient
+    ) -> None:
+        base = f"{PREFIX}/7333_5_min_OEDI/data"
+        listing = [
+            (f"{base}/7333_5_min_ac_2016.csv", 1, "2025-01-01T00:00:00.000Z"),
+            (f"{base}/7333_5_min_dc_2016.csv", 1, "2025-01-01T00:00:00.000Z"),
+            (f"{base}/7333_5_min_tracker_2016.csv", 1, "2025-01-01T00:00:00.000Z"),
+        ]
+        respx.get(BUCKET_URL).mock(
+            return_value=httpx.Response(200, text=_s3_xml_response(listing))
+        )
+
+        files = await client.list_csv_files(
+            7333, folder="7333_5_min_OEDI", exclude_patterns=("_dc_",)
+        )
+
+        assert [f["key"].rsplit("/", 1)[1] for f in files] == [
+            "7333_5_min_ac_2016.csv",
+            "7333_5_min_tracker_2016.csv",
+        ]
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_exclude_pattern_is_not_matched_against_the_folder(
+        self, client: OediHistoricalClient
+    ) -> None:
+        key = f"{PREFIX}/7333_5_min_OEDI/data/7333_5_min_ac_2016.csv"
+        respx.get(BUCKET_URL).mock(
+            return_value=httpx.Response(
+                200, text=_s3_xml_response([(key, 1, "2025-01-01T00:00:00.000Z")])
+            )
+        )
+
+        files = await client.list_csv_files(
+            7333, folder="7333_5_min_OEDI", exclude_patterns=("5_min_OEDI",)
+        )
+
+        assert len(files) == 1
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_single_page_listing(self, client: OediHistoricalClient) -> None:
         files = [
             (
