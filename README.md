@@ -75,9 +75,28 @@ Emit DatasetIngestionStats telemetry
 | `topics.md` | Event type manifest (`solar.pvdaq.dataset.available.v1`) |
 | `local.settings.json.template` | All configuration settings with placeholders |
 
+## Selecting Sites and Files
+
+`PVDAQ_HISTORICAL_SITE_IDS` lists the sites to ingest. An entry is `<site_id>`
+(folder `<site_id>_OEDI`) or `<site_id>:<variant>` (folder
+`<site_id>_<variant>_OEDI`), so `7333:5_min` reads `7333_5_min_OEDI` while the
+site ID in work items and events stays `7333`. A site ID may be listed once.
+
+`PVDAQ_HISTORICAL_EXCLUDE_FILES` (optional) skips CSVs by file-name substring,
+per site: `7333:_dc_` leaves out site 7333's DC files (about 22 GB of the
+5-minute data) and no other site's. Both settings are read on each dispatcher
+run.
+
 ## Quick Start
 
 ```bash
+# Create a virtual environment (first time only)
+python -m venv .venv
+
+# Activate it (in every new terminal)
+.\.venv\Scripts\Activate.ps1   # Windows PowerShell
+source .venv/bin/activate      # macOS / Linux
+
 # Install dependencies
 pip install -r requirements.txt
 pip install -r requirements-dev.txt

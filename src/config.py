@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class ConfigurationError(Exception):
@@ -53,6 +53,16 @@ class HistoricalConfig:
     mapping_version_pvdaq: str
     schema_version_pvdaq: str
 
+    # Per-site overrides (optional). ``pvdaq_historical_site_folders`` maps a
+    # site ID to its OEDI folder name when it is not the default
+    # ``{site_id}_OEDI`` (e.g. ``7333`` -> ``7333_5_min_OEDI``).
+    # ``pvdaq_historical_exclude_files`` maps a site ID to filename substrings
+    # whose CSVs are skipped at discovery time.
+    pvdaq_historical_site_folders: dict[int, str] = field(default_factory=dict)
+    pvdaq_historical_exclude_files: dict[int, tuple[str, ...]] = field(
+        default_factory=dict
+    )
+
 
 # Required only when ServiceBusConnection (connection string) is not set
 _REQUIRED_WHEN_NO_CONN_STR: list[str] = [
@@ -67,14 +77,71 @@ _REQUIRED_WHEN_NO_DATA_STORAGE_CONN_STR: list[str] = [
 ]
 
 
+def _parse_site_entries(raw: str) -> tuple[list[int], dict[int, str]]:
+    """Parse ``PVDAQ_HISTORICAL_SITE_IDS`` into site IDs and folder overrides.
+
+    Each comma-separated entry is ``<site_id>`` (folder ``{site_id}_OEDI``) or
+    ``<site_id>:<variant>`` (folder ``{site_id}_{variant}_OEDI``, e.g.
+    ``7333:5_min`` -> ``7333_5_min_OEDI``). The site ID stays a plain integer so
+    work items and events keep their existing shape. A site ID may appear only
+    once.
+    """
+    site_ids: list[int] = []
+    folders: dict[int, str] = {}
+    for entry in (e.strip() for e in raw.split(",")):
+        if not entry:
+            continue
+        id_part, _, variant = entry.partition(":")
+        variant = variant.strip()
+        try:
+            site_id = int(id_part.strip())
+        except ValueError as exc:
+            raise ConfigurationError(
+                "PVDAQ_HISTORICAL_SITE_IDS must be a comma-separated list of "
+                f"integers (optionally '<id>:<variant>'), got: {raw!r}"
+            ) from exc
+        if ":" in entry and not re.fullmatch(r"[A-Za-z0-9_]+", variant):
+            raise ConfigurationError(
+                f"PVDAQ_HISTORICAL_SITE_IDS entry {entry!r} has an invalid variant "
+                "(letters, digits and underscores only)"
+            )
+        if site_id in site_ids:
+            raise ConfigurationError(
+                f"PVDAQ_HISTORICAL_SITE_IDS lists site {site_id} more than once"
+            )
+        site_ids.append(site_id)
+        if variant:
+            folders[site_id] = f"{site_id}_{variant}_OEDI"
+    return site_ids, folders
+
+
 def _parse_site_ids(raw: str) -> list[int]:
     """Parse a comma-separated string of site IDs into a list of integers."""
-    try:
-        return [int(s.strip()) for s in raw.split(",") if s.strip()]
-    except ValueError as exc:
-        raise ConfigurationError(
-            f"PVDAQ_SITE_IDS must be a comma-separated list of integers, got: {raw!r}"
-        ) from exc
+    return _parse_site_entries(raw)[0]
+
+
+def _parse_exclude_files(raw: str) -> dict[int, tuple[str, ...]]:
+    """Parse ``PVDAQ_HISTORICAL_EXCLUDE_FILES`` (``<site_id>:<substring>,...``).
+
+    A CSV of the given site whose file name contains the substring is skipped
+    when files are discovered. Repeated site IDs accumulate substrings.
+    """
+    excludes: dict[int, list[str]] = {}
+    for entry in (e.strip() for e in raw.split(",")):
+        if not entry:
+            continue
+        id_part, sep, pattern = entry.partition(":")
+        try:
+            site_id = int(id_part.strip())
+        except ValueError:
+            site_id = 0
+        if not sep or site_id < 1 or not pattern:
+            raise ConfigurationError(
+                "PVDAQ_HISTORICAL_EXCLUDE_FILES must be a comma-separated list of "
+                f"'<site_id>:<substring>' entries, got: {raw!r}"
+            )
+        excludes.setdefault(site_id, []).append(pattern)
+    return {site_id: tuple(patterns) for site_id, patterns in excludes.items()}
 
 
 def _require(name: str) -> str:
@@ -147,7 +214,10 @@ def load_historical_config() -> HistoricalConfig:
         )
 
     raw_site_ids = _require("PVDAQ_HISTORICAL_SITE_IDS")
-    site_ids = _parse_site_ids(raw_site_ids)
+    site_ids, site_folders = _parse_site_entries(raw_site_ids)
+    exclude_files = _parse_exclude_files(
+        os.environ.get("PVDAQ_HISTORICAL_EXCLUDE_FILES", "")
+    )
 
     return HistoricalConfig(
         oedi_bucket_url=os.environ.get(
@@ -181,4 +251,6 @@ def load_historical_config() -> HistoricalConfig:
             os.environ.get("MAPPING_VERSION_PVDAQ", "unknown").strip()
         ),
         schema_version_pvdaq=os.environ.get("SCHEMA_VERSION_PVDAQ", "v1").strip(),
+        pvdaq_historical_site_folders=site_folders,
+        pvdaq_historical_exclude_files=exclude_files,
     )

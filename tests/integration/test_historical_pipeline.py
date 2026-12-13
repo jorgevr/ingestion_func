@@ -113,6 +113,52 @@ class TestDispatcherIntegration:
         assert first_call.kwargs["subject"] == "historical_work_item"
 
     @pytest.mark.asyncio
+    async def test_dispatcher_passes_site_folder_and_excludes_to_listing(
+        self,
+    ) -> None:
+        """Per-site folder / exclude settings reach list_csv_files; sites
+        without overrides get folder=None and no excludes."""
+        from dataclasses import replace
+
+        config = replace(
+            _historical_config(),
+            pvdaq_historical_site_ids=[9068, 7333],
+            pvdaq_historical_site_folders={7333: "7333_5_min_OEDI"},
+            pvdaq_historical_exclude_files={7333: ("_dc_",)},
+        )
+
+        mock_oedi = AsyncMock()
+        mock_oedi.list_csv_files = AsyncMock(side_effect=[[], []])
+        mock_oedi.__aenter__ = AsyncMock(return_value=mock_oedi)
+        mock_oedi.__aexit__ = AsyncMock(return_value=False)
+        mock_tracker = AsyncMock()
+        mock_tracker.__aenter__ = AsyncMock(return_value=mock_tracker)
+        mock_tracker.__aexit__ = AsyncMock(return_value=False)
+        mock_emitter = AsyncMock()
+        mock_emitter.__aenter__ = AsyncMock(return_value=mock_emitter)
+        mock_emitter.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch("function_app.load_historical_config", return_value=config),
+            patch("function_app.OediHistoricalClient", return_value=mock_oedi),
+            patch("function_app.FileTrackingStore", return_value=mock_tracker),
+            patch("function_app.ServiceBusEmitter", return_value=mock_emitter),
+            patch("function_app.create_logger", return_value=MagicMock()),
+        ):
+            from function_app import historical_dispatcher
+
+            await historical_dispatcher(MagicMock())
+
+        calls = mock_oedi.list_csv_files.call_args_list
+        assert calls[0].args == (9068,)
+        assert calls[0].kwargs == {"folder": None, "exclude_patterns": ()}
+        assert calls[1].args == (7333,)
+        assert calls[1].kwargs == {
+            "folder": "7333_5_min_OEDI",
+            "exclude_patterns": ("_dc_",),
+        }
+
+    @pytest.mark.asyncio
     async def test_dispatcher_rejects_malformed_work_item_before_send(self) -> None:
         """R2.9b item 6: a work item that fails schema validation (here,
         site_id=0 violates work-item.v1.json's ``minimum: 1``) is rejected
