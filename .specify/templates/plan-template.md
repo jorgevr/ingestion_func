@@ -31,7 +31,9 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+[Gates determined based on BOTH constitution files: `.specify/memory/platform-constitution.md`
+(platform, binding, wins on conflict) and `.specify/memory/constitution.md` (this service).
+List each platform principle this feature touches and how the plan satisfies it.]
 
 ## Project Structure
 
