@@ -1,0 +1,275 @@
+{
+ "9068": {
+  "site": 9068,
+  "listed": 14,
+  "excluded_count": 0,
+  "excluded_files": [],
+  "listed_after_exclusion": 14,
+  "bytes_after_exclusion": 1995403560,
+  "bronze_objects": 33,
+  "bronze_csv": 19,
+  "bronze_sidecars": 14,
+  "size_mismatch": [],
+  "hash_mismatch": [],
+  "sidecar_invalid": [],
+  "missing_in_bronze": [],
+  "unexpected_in_bronze": [],
+  "extra_versions": [
+   "source=pvdaq/dataset=9068_irradiance_data_20240101_20250430/ingestion_date=2026-12-10/9068_irradiance_data_20240101_20250430_v1.csv",
+   "source=pvdaq/dataset=9068_irradiance_data_20240101_20250430/ingestion_date=2026-12-10/9068_irradiance_data_20240101_20250430_v2.csv",
+   "source=pvdaq/dataset=9068_meter_data_20240101_20250430/ingestion_date=2026-12-10/9068_meter_data_20240101_20250430_v1.csv",
+   "source=pvdaq/dataset=9068_meter_data_20240101_20250430/ingestion_date=2026-12-10/9068_meter_data_20240101_20250430_v2.csv",
+   "source=pvdaq/dataset=9068_meter_pf/ingestion_date=2026-12-10/9068_meter_pf_v1.csv",
+   "source=pvdaq/dataset=9068_meter_pf/ingestion_date=2026-12-10/9068_meter_pf_v2.csv",
+   "source=pvdaq/dataset=9068_tracker/ingestion_date=2026-12-10/9068_tracker_v1.csv",
+   "source=pvdaq/dataset=9068_tracker/ingestion_date=2026-12-10/9068_tracker_v2.csv",
+   "source=pvdaq/dataset=9068_tracker_data_20240101_20250430/ingestion_date=2026-12-10/9068_tracker_data_20240101_20250430_v1.csv",
+   "source=pvdaq/dataset=9068_tracker_data_20240101_20250430/ingestion_date=2026-12-10/9068_tracker_data_20240101_20250430_v2.csv"
+  ],
+  "no_event": [
+   {
+    "blob": "source=pvdaq/dataset=9068_ac_power/ingestion_date=2026-12-10/9068_ac_power_v1.csv",
+    "ingested": "2026-12-10T23:03:47.779768+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_ac_power_data_20240101_20250430/ingestion_date=2026-12-10/9068_ac_power_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:03:52.593785+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_acvolt_curr/ingestion_date=2026-12-10/9068_acvolt_curr_v1.csv",
+    "ingested": "2026-12-10T23:04:23.372393+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_acvolt_curr_data_20240101_20250430/ingestion_date=2026-12-10/9068_acvolt_curr_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:04:34.438226+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_dc_combiner/ingestion_date=2026-12-10/9068_dc_combiner_v1.csv",
+    "ingested": "2026-12-10T23:04:59.595482+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_dc_combiner_data_20240101_20250430/ingestion_date=2026-12-10/9068_dc_combiner_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:05:11.311829+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_environment/ingestion_date=2026-12-10/9068_environment_v1.csv",
+    "ingested": "2026-12-10T23:05:45.245656+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_environment_data_20240101_20250430/ingestion_date=2026-12-10/9068_environment_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:05:57.555762+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_irradiance/ingestion_date=2026-12-10/9068_irradiance_v1.csv",
+    "ingested": "2026-12-10T23:06:07.473755+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_irradiance_data_20240101_20250430/ingestion_date=2026-12-10/9068_irradiance_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:10:09.985321+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_irradiance_data_20240101_20250430/ingestion_date=2026-12-10/9068_irradiance_data_20240101_20250430_v2.csv",
+    "ingested": "2026-12-10T23:10:09.985321+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_meter_data_20240101_20250430/ingestion_date=2026-12-10/9068_meter_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:10:17.445292+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_meter_data_20240101_20250430/ingestion_date=2026-12-10/9068_meter_data_20240101_20250430_v2.csv",
+    "ingested": "2026-12-10T23:10:17.445292+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_meter_pf/ingestion_date=2026-12-10/9068_meter_pf_v1.csv",
+    "ingested": "2026-12-10T23:10:25.211867+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_meter_pf/ingestion_date=2026-12-10/9068_meter_pf_v2.csv",
+    "ingested": "2026-12-10T23:10:25.211867+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_tracker/ingestion_date=2026-12-10/9068_tracker_v1.csv",
+    "ingested": "2026-12-10T23:12:05.385588+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_tracker/ingestion_date=2026-12-10/9068_tracker_v2.csv",
+    "ingested": "2026-12-10T23:12:05.385588+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_tracker_data_20240101_20250430/ingestion_date=2026-12-10/9068_tracker_data_20240101_20250430_v1.csv",
+    "ingested": "2026-12-10T23:12:41.490085+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=9068_tracker_data_20240101_20250430/ingestion_date=2026-12-10/9068_tracker_data_20240101_20250430_v2.csv",
+    "ingested": "2026-12-10T23:12:41.490085+00:00"
+   }
+  ],
+  "multi_event": [],
+  "hashed_bytes": 3107731493,
+  "tracking": {
+   "completed": 14
+  }
+ },
+ "2105": {
+  "site": 2105,
+  "listed": 15,
+  "excluded_count": 0,
+  "excluded_files": [],
+  "listed_after_exclusion": 15,
+  "bytes_after_exclusion": 207746737,
+  "bronze_objects": 30,
+  "bronze_csv": 15,
+  "bronze_sidecars": 15,
+  "size_mismatch": [],
+  "hash_mismatch": [],
+  "sidecar_invalid": [],
+  "missing_in_bronze": [],
+  "unexpected_in_bronze": [],
+  "extra_versions": [],
+  "no_event": [
+   {
+    "blob": "source=pvdaq/dataset=2105_environment_1/ingestion_date=2026-12-10/2105_environment_1_v1.csv",
+    "ingested": "2026-12-10T23:38:24.662296+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_environment_2/ingestion_date=2026-12-10/2105_environment_2_v1.csv",
+    "ingested": "2026-12-10T23:38:28.213858+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv01/ingestion_date=2026-12-10/2105_inv01_v1.csv",
+    "ingested": "2026-12-10T23:38:35.514299+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv02/ingestion_date=2026-12-10/2105_inv02_v1.csv",
+    "ingested": "2026-12-10T23:38:42.107786+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv03/ingestion_date=2026-12-10/2105_inv03_v1.csv",
+    "ingested": "2026-12-10T23:38:46.529700+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv04/ingestion_date=2026-12-10/2105_inv04_v1.csv",
+    "ingested": "2026-12-10T23:38:51.330094+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv05/ingestion_date=2026-12-10/2105_inv05_v1.csv",
+    "ingested": "2026-12-10T23:40:06.259993+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv06/ingestion_date=2026-12-10/2105_inv06_v1.csv",
+    "ingested": "2026-12-10T23:40:11.320271+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv07/ingestion_date=2026-12-10/2105_inv07_v1.csv",
+    "ingested": "2026-12-10T23:40:14.899432+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv08/ingestion_date=2026-12-10/2105_inv08_v1.csv",
+    "ingested": "2026-12-10T23:40:21.502562+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv09/ingestion_date=2026-12-10/2105_inv09_v1.csv",
+    "ingested": "2026-12-10T23:40:27.211413+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv10/ingestion_date=2026-12-10/2105_inv10_v1.csv",
+    "ingested": "2026-12-10T23:40:34.083954+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_inv11/ingestion_date=2026-12-10/2105_inv11_v1.csv",
+    "ingested": "2026-12-10T23:40:43.804676+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_irradiance/ingestion_date=2026-12-10/2105_irradiance_v1.csv",
+    "ingested": "2026-12-10T23:40:47.196872+00:00"
+   },
+   {
+    "blob": "source=pvdaq/dataset=2105_meter/ingestion_date=2026-12-10/2105_meter_v1.csv",
+    "ingested": "2026-12-10T23:40:50.310358+00:00"
+   }
+  ],
+  "multi_event": [],
+  "hashed_bytes": 207746737,
+  "tracking": {
+   "completed": 15
+  }
+ },
+ "2107": {
+  "site": 2107,
+  "listed": 13,
+  "excluded_count": 0,
+  "excluded_files": [],
+  "listed_after_exclusion": 13,
+  "bytes_after_exclusion": 1093254792,
+  "bronze_objects": 26,
+  "bronze_csv": 13,
+  "bronze_sidecars": 13,
+  "size_mismatch": [],
+  "hash_mismatch": [],
+  "sidecar_invalid": [],
+  "missing_in_bronze": [],
+  "unexpected_in_bronze": [],
+  "extra_versions": [],
+  "no_event": [],
+  "multi_event": [],
+  "hashed_bytes": 1093254792,
+  "tracking": {
+   "completed": 13
+  }
+ },
+ "7333": {
+  "site": 7333,
+  "listed": 48,
+  "excluded_count": 8,
+  "excluded_files": [
+   "7333_5_min_dc_20160101_20161231.csv",
+   "7333_5_min_dc_20170101_20171231.csv",
+   "7333_5_min_dc_20180101_20181231.csv",
+   "7333_5_min_dc_20190101_20191231.csv",
+   "7333_5_min_dc_20200101_20201231.csv",
+   "7333_5_min_dc_20210101_20211231.csv",
+   "7333_5_min_dc_20220101_20221231.csv",
+   "7333_5_min_dc_20230101_20231231.csv"
+  ],
+  "listed_after_exclusion": 40,
+  "bytes_after_exclusion": 9509979548,
+  "bronze_objects": 80,
+  "bronze_csv": 40,
+  "bronze_sidecars": 40,
+  "size_mismatch": [],
+  "hash_mismatch": [],
+  "sidecar_invalid": [],
+  "missing_in_bronze": [],
+  "unexpected_in_bronze": [],
+  "extra_versions": [],
+  "no_event": [],
+  "multi_event": [],
+  "hashed_bytes": 9509979548,
+  "tracking": {
+   "completed": 40
+  }
+ },
+ "9069": {
+  "site": 9069,
+  "listed": 3087,
+  "excluded_count": 0,
+  "excluded_files": [],
+  "listed_after_exclusion": 3087,
+  "bytes_after_exclusion": 25533374809,
+  "bronze_objects": 6174,
+  "bronze_csv": 3087,
+  "bronze_sidecars": 3087,
+  "size_mismatch": [],
+  "hash_mismatch": [],
+  "sidecar_invalid": [],
+  "missing_in_bronze": [],
+  "unexpected_in_bronze": [],
+  "extra_versions": [],
+  "no_event": [],
+  "multi_event": [],
+  "hashed_bytes": 25533374809,
+  "tracking": {
+   "completed": 3087
+  }
+ }
+}
