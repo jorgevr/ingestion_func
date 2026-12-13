@@ -1,43 +1,64 @@
 <!--
   Sync Impact Report
   ==================
-  Version change: 1.3.0 → 1.4.0
+  Version change: 1.4.0 -> 2.0.0   (DRAFT, not ratified)
+  Reason: subordinate this constitution to the workspace platform
+  constitution and align it with ADRs 0001-0005.
+  Added sections:
+    - Precedence: platform constitution + ADRs are binding and win on conflict.
   Modified principles:
-    - VIII (Raw Dataset Storage — Bronze Layer): updated deterministic
-      path convention to the ratified bronze layer folder structure:
-      `source=pvdaq/dataset={site_id}_{category}/ingestion_date=YYYY-MM-DD/{dataset}_v{version}.csv`.
-      Added append-only versioning requirement. Supersedes the
-      `raw/{vendor}/site_id=…/year=…/month=…` path from v1.3.0.
+    - Purpose: PVDAQ is historical-static (no daily polling); Service Bus
+      queues only.
+    - II: now "Structural Validation at the Boundary". Validates messages,
+      not rows. Schemas owned by root contracts/ (ADR 0004), not a local
+      schemas/ artifact.
+    - VI: a crash between write and emit must be recoverable by a
+      reconciliation sweep, not by manual dead-letter inspection
+      (no silent drops).
+    - VII: queues only (Basic tier). Event Grid and Azurite Queue removed.
+      Versioned event types (ADR 0002). Registry is root contracts/
+      (topics.md manifest retired). Broker DLQ only; pvdaq-dead-letter
+      retired (ADR 0001).
+    - VIII: container is `bronze`; create-only writes; object naming frozen
+      pending ADR 0001 amendment / task R2.7.
   Modified sections:
-    - Development Workflow / Local Emulation Contract: replaced
-      "Azurite Queue (port 10001) / azure-storage-queue" row with
-      "Azure Service Bus emulator (Docker) / azure-servicebus".
-      Rationale: Azure Service Bus Basic tier does not support topics
-      or subscriptions; the official Microsoft Service Bus emulator
-      provides queue semantics identical to production. Azurite Queue
-      is no longer an acceptable substitute for Service Bus.
-    - Ownership Boundaries: updated "Emission to…" bullet to remove
-      "Azurite Queue (local)" and replace with "Service Bus emulator
-      (Docker) (local)".
-  Removed sections: None
-  Templates requiring updates:
-    - .specify/templates/plan-template.md — ✅ no update needed
-    - .specify/templates/spec-template.md — ✅ no update needed
-    - .specify/templates/tasks-template.md — ✅ no update needed
-  Follow-up TODOs: None
+    - Development Workflow: Constitution Check covers the platform
+      constitution too.
+    - Governance: no longer "supersedes all other practices".
+  Follow-up TODOs:
+    - Task: reconciliation sweep for stored-but-never-emitted datasets (VI).
+    - Task: create-only bronze writes, if not already enforced (VIII).
+    - Task: remove topics.md / schemas-artifact references from code and docs.
+    - Vendor docs/platform-constitution.md and add it to the drift check.
 -->
 
 # Energy Ingestion Boundary Constitution
 
+## Precedence
+
+1. Workspace ADRs (`docs/adr/`) and the **platform constitution**
+   (`.specify/memory/platform-constitution.md`, a byte-identical copy of the
+   workspace `docs/platform-constitution.md`). **Read the platform constitution
+   before this file.** Every `/speckit.plan` Constitution Check covers both.
+2. This service constitution: service-specific rules only.
+3. Feature specs, plans and tasks.
+
+A rule in this file that contradicts a higher level is a defect: raise it, do
+not follow it.
+
 ## Purpose
 
 The hardened entry point between the outside world and the event
-backbone. This service owns the Azure Functions (Python) that ingest
-data from PVDAQ, PVOutput, and future vendor webhooks, download and
-store raw datasets to the ADLS Gen2 bronze layer, register dataset
-metadata, and emit dataset-level CloudEvents to Event Grid / Service
-Bus. Row-level parsing, validation, and transformation are the
-responsibility of downstream processing layers.
+backbone. This service owns the Azure Functions (Python) that fetch source
+datasets (today the historical PVDAQ archive on the OEDI data lake; later
+live vendors such as PVOutput), store them byte-for-byte in the `bronze`
+container with a `metadata.json`, and emit dataset-level CloudEvents to
+Service Bus queues. Row-level parsing, validation and transformation belong
+to `processing-func`.
+
+PVDAQ is a `historical-static` source (platform constitution section 5): it
+is ingested as a historical backfill with no daily polling, and gaps in it
+are never chased by re-ingestion.
 
 ## Core Principles
 
@@ -59,31 +80,31 @@ and failure.
 **Rationale:** Blast-radius containment — a poison message from one
 vendor must never disrupt ingestion of another.
 
-### II. Schema Validation at Boundary
+### II. Structural Validation at the Boundary
 
-Every payload MUST be validated against a versioned JSON Schema before
-any further processing occurs.
+Everything that crosses the boundary MUST be structurally validated before
+it is acted on, but this service validates *messages and transport*, never
+row content.
 
-- Inbound data (HTTP body, queue message, poll response) MUST be
-  validated as the first processing step after deserialization.
-- Schemas MUST be versioned (e.g., `pvdaq-v1.json`, `pvoutput-v2.json`)
-  and stored in a `schemas/` directory within the repository.
-- Validation failures MUST be rejected immediately with a structured
-  error response; invalid data MUST NOT propagate downstream.
-- Schema changes MUST follow a backwards-compatible evolution strategy
-  or introduce a new version.
-- Schemas in `schemas/` are the authoritative source; they MUST be
-  published as a versioned artifact (e.g., package or CI-produced
-  archive) so that downstream consumers can validate against the same
-  definitions without duplicating them.
-- A `schemas/README.md` MUST document the discovery mechanism (artifact
-  feed URL or package reference) and the schema naming convention:
-  `{vendor}-v{major}.json` (e.g., `pvdaq-v1.json`).
+- Inbound messages (timer/queue payloads, webhook bodies, vendor API
+  responses that drive control flow such as S3 listings) MUST be validated
+  against a versioned schema as the first step after deserialization.
+- Dataset files are NOT parsed or validated row by row here. A file is
+  stored exactly as received; checksum, size and content type are the only
+  checks applied to file bytes.
+- Message and at-rest record schemas are owned by the root `contracts/`
+  registry (ADR 0004). This service uses byte-identical vendored copies and
+  never edits them by hand; changes go through the Contract Owner.
+- A message that fails validation is message-deterministic: it is
+  dead-lettered on the first attempt and never retried (AGENTS.md, failure
+  classification policy).
+- Schema evolution follows ADR 0002: additive change is a minor version;
+  a breaking change is a new versioned type.
 
-**Rationale:** The boundary is the single place where external data is
-trusted or rejected — garbage must never enter the event backbone.
-Publishing schemas as artifacts prevents downstream drift and
-duplication.
+**Rationale:** The boundary decides what is trusted, but it stays
+lightweight. Whether a *row* is valid depends on the mapping and the
+canonical model, which live in processing. One authoritative registry
+prevents producer/consumer drift.
 
 ### III. Metadata Enrichment
 
@@ -115,7 +136,7 @@ replay, and audit — events without provenance are untraceable.
 All authentication to Azure services MUST use Managed Identity; no
 secrets in code or configuration.
 
-- Functions MUST authenticate to Event Grid, Service Bus, Key Vault,
+- Functions MUST authenticate to Service Bus, Key Vault, Storage,
   and any other Azure resource using System-Assigned or User-Assigned
   Managed Identity.
 - Connection strings, API keys, and SAS tokens MUST NOT appear in
@@ -151,89 +172,87 @@ observability here protects the entire pipeline.
 
 ### VI. Idempotency
 
-Every ingestion path MUST guarantee effective exactly-once semantics
-for event emission within the boundary, achieved through at-least-once
-delivery combined with idempotent deduplication.
+Every ingestion path MUST guarantee effectively exactly-once emission of
+dataset events, through at-least-once delivery plus idempotent
+deduplication.
 
-- Each inbound request or polled record MUST be assigned a
-  deterministic idempotency key derived from the payload content (e.g.,
-  vendor + site + timestamp hash), not from transport-level IDs.
-- The idempotency check and event emission MUST be performed as an
-  atomic operation: the Function MUST write the idempotency record and
-  emit the event within a single transactional scope (e.g., conditional
-  insert to Table Storage followed by output binding, with rollback on
-  failure). If true atomicity is not achievable, the Function MUST
-  write the idempotency record *before* emission and accept that a
-  crash between write and emit may require manual replay from
-  dead-letter inspection — preferring at-most-once over duplication.
-- Idempotency records MUST include a TTL appropriate to the vendor's
-  delivery semantics (minimum 24 hours for poll-based sources).
-- Idempotency MUST be enforced at the boundary — downstream services
-  MUST NOT be relied upon for deduplication of raw events.
+- Each ingested source object MUST have a deterministic idempotency key
+  derived from its identity and content (e.g. vendor + source key + content
+  hash), never from transport-level IDs.
+- The idempotency record MUST be written before emission (write-before-emit).
+- A crash between the storage write and the emission MUST NOT lose the
+  dataset. A reconciliation sweep MUST be able to find bronze objects whose
+  metadata exists but whose event was never emitted, and emit them. Manual
+  inspection of a dead-letter queue is not an acceptable recovery path
+  (platform constitution: no silent drops).
+- Idempotency records MUST carry a retention appropriate to the source:
+  at least 24 hours for poll-based sources; historical-static sources are
+  tracked by source key for as long as the source is ingested.
+- This service is the first line of deduplication. Processing is also
+  idempotent (defence in depth), but this service MUST NOT rely on it.
 
-**Rationale:** Vendor APIs retry, webhooks replay, and polls overlap —
-the boundary must absorb duplicates so the event backbone never sees
-them. True distributed exactly-once is impractical; write-before-emit
-with dead-letter recovery provides the best practical guarantee.
+**Rationale:** Vendor APIs retry, polls overlap and processes crash. The
+boundary absorbs duplicates; the reconciliation sweep closes the one gap
+write-before-emit leaves open.
 
 ### VII. Event Emission Rules
 
-All events emitted by this service MUST target Event Grid or Service
-Bus (production) or Azurite Queue (local development) as immutable,
-self-describing messages.
+All events emitted by this service MUST target Azure Service Bus **queues**
+(Basic tier: no topics, subscriptions or Event Grid), using the Service Bus
+emulator locally, as immutable, self-describing messages.
 
-- Emitted events MUST use a CloudEvents-compatible envelope with
-  `type`, `source`, `id`, `time`, and `datacontenttype` fields.
-- The `data` payload MUST describe the ingested dataset (storage path,
-  file hash, site ID, etc.); enrichment metadata MUST reside in
-  CloudEvents extension attributes or a dedicated metadata block.
-- Emission MUST target a single, well-known topic or queue per event
-  type; routing logic MUST NOT be embedded in the Function beyond
-  topic selection. The canonical event type for this service is the
-  domain-level dataset lifecycle convention:
-  `{domain}.{vendor}.{entity}.{action}` (e.g.,
-  `solar.pvdaq.dataset.available`). Per-row raw data event types
-  (`raw.{vendor}.{data_category}.v{major}`) are reserved for future
-  downstream layers, not this boundary service. A new event type MUST
-  be registered in a `topics.md` manifest before first use.
-- Failed emissions MUST be retried with exponential backoff; after
-  exhausting retries, the event MUST be routed to a dead-letter
-  destination and an alert MUST fire.
-- Events are immutable once emitted — no downstream process may
-  request the boundary to mutate or delete a previously emitted event.
+- Events MUST use the CloudEvents 1.0 envelope defined in the root
+  `contracts/` registry, including `type`, `source`, `id`, `time`,
+  `datacontenttype` and `dataschema`, plus `correlation_id` and a real
+  `traceparent` (ADR 0003).
+- The `data` payload describes the stored dataset (storage path, file hash,
+  size, site ID, version); enrichment metadata lives in extension attributes.
+- Event types follow ADR 0002 and carry their major version, e.g.
+  `solar.pvdaq.dataset.available.v1`. The unversioned type emitted today is
+  a migration item (`docs/contract-migration.md`), not a pattern to copy.
+  New event types MUST be registered in the root `contracts/` registry and
+  `docs/contracts.md` before first use.
+- Each event type targets exactly one well-known queue; no routing logic
+  beyond queue selection.
+- Transient emission failures retry with exponential backoff. Exhausted
+  retries and message-deterministic failures go to the broker dead-letter
+  sub-queue of the queue being processed and MUST alert. There is no
+  application-level dead-letter queue (`pvdaq-dead-letter` is retired,
+  ADR 0001).
+- Events are immutable once emitted.
 
-**Rationale:** The event backbone depends on a predictable, immutable
-stream of dataset-level signals — the boundary's role is to store raw
-files and announce their availability, not to parse or transform rows.
+**Rationale:** The event backbone depends on a predictable, immutable stream
+of dataset-level signals. One registry, one naming rule and one dead-letter
+mechanism per category keep both services aligned.
 
 ### VIII. Raw Dataset Storage — Bronze Layer
 
-All downloaded vendor data MUST be persisted to the ADLS Gen2 raw
-container (bronze layer) before any event is emitted.
+All downloaded data MUST be persisted to the `bronze` container (ADR 0001)
+before any event is emitted.
 
-- Files MUST be written using streaming/chunked uploads so that memory
-  usage remains bounded regardless of file size.
-- Files MUST be stored at a deterministic, partition-friendly path following
-  the bronze layer folder convention:
+- Files MUST be written with streaming/chunked uploads so memory stays
+  bounded regardless of file size.
+- Files MUST be stored at a deterministic, partition-friendly path:
   `source={vendor}/dataset={site_id}_{category}/ingestion_date={YYYY-MM-DD}/{dataset}_v{version}.csv`
-  (e.g., `source=pvdaq/dataset=9068_ac_power/ingestion_date=2024-01-15/9068_ac_power_v1.csv`).
-  `ingestion_date` is the UTC calendar date of ingestion, NOT the source
-  file's last-modified date. `version` is an incrementing integer starting
-  at 1; each ingestion of the same logical dataset creates a new version.
-- Storage MUST be append-only. Files MUST NOT be overwritten or deleted;
-  re-ingestion of a changed source file creates a new version.
-- A SHA-256 file hash MUST be computed during streaming upload and
-  stored in dataset metadata for downstream integrity verification.
-- Event emission MUST NOT occur until the file write has been confirmed
-  by the storage layer (write-before-emit).
-- In local development, Azurite Blob Storage MUST be used in place of
-  ADLS Gen2. The same Azure Blob Storage SDK code path MUST be used
-  for both environments — the only difference is the endpoint and
-  credentials (see Local Emulation Contract in Development Workflow).
+  `ingestion_date` is the UTC date of ingestion, not the source file's
+  last-modified date.
+- **Object naming is under review** (ADR 0001 amendment, task R2.7). Two
+  different source files that reduce to the same `category` can resolve to
+  the same path. Until R2.7 is decided, `extract_category` and bronze path
+  construction MUST NOT be changed except through a Contract Owner task.
+- Storage is append-only. Writes MUST use create-only semantics (fail if the
+  object already exists), so a naming collision fails loudly instead of
+  silently overwriting. Re-ingestion creates a new version.
+- A SHA-256 hash MUST be computed during upload and recorded in the
+  object's `metadata.json` (contract `metadata-file.v1`).
+- Event emission MUST NOT occur until the storage layer confirms the write
+  (write-before-emit).
+- Locally, Azurite replaces ADLS Gen2 through the same Blob API code path
+  (ADR 0005); only endpoint and credentials differ.
 
-**Rationale:** Storing raw files in a durable bronze layer decouples
-ingestion latency from downstream processing capacity and provides a
-replay source if downstream failures occur.
+**Rationale:** Bronze is the only place the platform can answer "what did
+the source actually send?". A silent overwrite there is unrecoverable data
+loss, so collisions must fail, not win.
 
 ## Ownership Boundaries
 
@@ -279,8 +298,9 @@ replay source if downstream failures occur.
   triggers) MUST be tuned per vendor to respect upstream rate limits
   and avoid self-inflicted throttling. Default values MUST NOT be used
   without explicit justification in the PR description.
-- Every PR MUST demonstrate that the 8 Core Principles are upheld; the
-  plan's Constitution Check gate enforces this.
+- Every PR MUST demonstrate that the 8 Core Principles of this file and
+  the platform constitution are upheld; the plan's Constitution Check
+  gate enforces both.
 
 ### Local Emulation Contract
 
@@ -317,8 +337,9 @@ locally. The contract is:
 
 ## Governance
 
-This constitution supersedes all other development practices for the
-energy-ingestion-boundary repository. Amendments require:
+This constitution is subordinate to the platform constitution and the
+workspace ADRs (see Precedence). Within those bounds it governs this
+repository. Amendments require:
 
 1. A written proposal documenting the change and its rationale.
 2. Review and approval by the repository owner. MAJOR amendments
@@ -333,4 +354,4 @@ energy-ingestion-boundary repository. Amendments require:
 All pull requests and code reviews MUST verify compliance with these
 principles. Violations MUST be resolved before merge.
 
-**Version**: 1.4.0 | **Ratified**: 2026-02-19 | **Last Amended**: 2026-04-15
+**Version**: 2.0.0 (DRAFT) | **Ratified**: 2026-02-19 | **Last Amended**: 2026-12-12
