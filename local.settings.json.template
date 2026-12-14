@@ -16,6 +16,7 @@
     "PVDAQ_HISTORICAL_EXCLUDE_FILES": "7333:_dc_",
     "PVDAQ_HISTORICAL_CRON_SCHEDULE": "0 0 */6 * * *",
     "PVDAQ_HISTORICAL_QUEUE_NAME": "pvdaq-historical-work",
+    "PVDAQ_HISTORICAL_STALE_AFTER_MINUTES": "60",
     "FILE_TRACKING_TABLE_NAME": "PvdaqFileTracking",
     "OEDI_HISTORICAL_PREFIX": "pvdaq/2023-solar-data-prize",
 

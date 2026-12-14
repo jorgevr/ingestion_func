@@ -444,3 +444,46 @@ class TestLocalSettingsTemplateSatisfiesConfig:
             cfg = load_historical_config()
 
         assert isinstance(cfg, HistoricalConfig)
+
+
+class TestStaleAfterMinutes:
+    """PVDAQ_HISTORICAL_STALE_AFTER_MINUTES: integer >= 1, default 60,
+    validated at host startup — in cloud-only and local-only modes."""
+
+    @staticmethod
+    def _env(mode: str) -> dict[str, str]:
+        env = _historical_env()
+        if mode == "local":
+            del env["ServiceBusConnection__fullyQualifiedNamespace"]
+            env["ServiceBusConnection"] = (
+                "Endpoint=sb://localhost;SharedAccessKeyName=Root;"
+                "SharedAccessKey=test;UseDevelopmentEmulator=true;"
+            )
+            del env["DATA_STORAGE_ACCOUNT_URL"]
+            env["DATA_STORAGE_CONNECTION"] = "UseDevelopmentStorage=true"
+        return env
+
+    @pytest.mark.parametrize("mode", ["cloud", "local"])
+    def test_default_is_60(self, mode: str) -> None:
+        with patch.dict(os.environ, self._env(mode), clear=True):
+            assert load_historical_config().pvdaq_historical_stale_after_minutes == 60
+
+    @pytest.mark.parametrize("mode", ["cloud", "local"])
+    def test_valid_value_is_parsed(self, mode: str) -> None:
+        env = self._env(mode)
+        env["PVDAQ_HISTORICAL_STALE_AFTER_MINUTES"] = " 15 "
+        with patch.dict(os.environ, env, clear=True):
+            assert load_historical_config().pvdaq_historical_stale_after_minutes == 15
+
+    @pytest.mark.parametrize("mode", ["cloud", "local"])
+    @pytest.mark.parametrize("bad", ["0", "-5", "abc", "1.5", "60m"])
+    def test_invalid_value_is_a_startup_error(self, mode: str, bad: str) -> None:
+        env = self._env(mode)
+        env["PVDAQ_HISTORICAL_STALE_AFTER_MINUTES"] = bad
+        with (
+            patch.dict(os.environ, env, clear=True),
+            pytest.raises(
+                ConfigurationError, match="PVDAQ_HISTORICAL_STALE_AFTER_MINUTES"
+            ),
+        ):
+            load_historical_config()

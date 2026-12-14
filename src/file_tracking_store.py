@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from types import TracebackType
 from typing import Any, Self
@@ -21,6 +21,22 @@ from azure.data.tables.aio import TableClient
 from azure.identity.aio import DefaultAzureCredential
 
 logger = logging.getLogger(__name__)
+
+_IN_FLIGHT_STATUSES = frozenset({"queued", "processing"})
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    """Best-effort parse of an ISO-8601 string or datetime to aware UTC."""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 class FileTrackingStore:
@@ -84,6 +100,9 @@ class FileTrackingStore:
         self,
         site_id: int,
         discovered_files: list[dict[str, Any]],
+        stale_after: timedelta | None = None,
+        log: logging.Logger | logging.LoggerAdapter | None = None,
+        now: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Compare S3 listing against tracked files and return new/changed ones.
 
@@ -94,8 +113,15 @@ class FileTrackingStore:
 
         Returns:
             Subset of *discovered_files* that are new or have changed
-            (size or last_modified differs from tracked entity).
+            (size or last_modified differs from tracked entity). A file
+            whose latest status is ``queued`` or ``processing`` is in flight
+            and is *not* returned — unless *stale_after* is given and its last
+            update is older than that (a stale re-enqueue is logged with the
+            old status and age). With *stale_after* ``None`` in-flight files
+            are always held back.
         """
+        log = log or logger
+        now = now or datetime.now(timezone.utc)
         client = await self._get_client()
         pk = self._partition_key(site_id)
         unprocessed: list[dict[str, Any]] = []
@@ -112,7 +138,29 @@ class FileTrackingStore:
                     == file_info.get("last_modified", "")
                 ):
                     continue
-                # Changed or not completed — reprocess
+                status = existing.get("Status")
+                if status in _IN_FLIGHT_STATUSES:
+                    updated = _parse_ts(
+                        existing.get("UpdatedAt") or existing.get("EnqueuedAt")
+                    )
+                    if updated is None:
+                        updated = _parse_ts(
+                            getattr(existing, "metadata", {}).get("timestamp")
+                        )
+                    age = (now - updated) if updated is not None else None
+                    if stale_after is None or age is None or age < stale_after:
+                        # In flight — the worker (or its queue message) is
+                        # still expected to finish it. Re-enqueueing is what
+                        # produced the byte-identical _v2 files.
+                        continue
+                    log.warning(
+                        "Re-enqueueing stale in-flight file %s — old_status=%s, "
+                        "age_minutes=%.1f",
+                        file_info["key"],
+                        status,
+                        age.total_seconds() / 60,
+                    )
+                # Changed, failed or stale — reprocess
                 unprocessed.append(file_info)
             except ResourceNotFoundError:
                 # New file — not tracked yet
@@ -141,6 +189,22 @@ class FileTrackingStore:
             if v is not None and entity.get("Status") == "completed":
                 versions.append(int(v))
         return versions
+
+    async def get_version_record(
+        self, site_id: int, s3_key: str, version: int
+    ) -> dict[str, Any] | None:
+        """Return the completed versioned entity for *version*, else ``None``."""
+        client = await self._get_client()
+        try:
+            entity = await client.get_entity(
+                partition_key=self._partition_key(site_id),
+                row_key=self._versioned_row_key(s3_key, version),
+            )
+        except ResourceNotFoundError:
+            return None
+        if entity.get("Status") != "completed":
+            return None
+        return dict(entity)
 
     async def mark_queued(
         self,
@@ -172,6 +236,7 @@ class FileTrackingStore:
             "LastModified": last_modified,
             "Status": "queued",
             "EnqueuedAt": datetime.now(timezone.utc).isoformat(),
+            "UpdatedAt": datetime.now(timezone.utc).isoformat(),
             "CorrelationId": correlation_id,
         }
         try:
@@ -207,6 +272,7 @@ class FileTrackingStore:
                 "PartitionKey": pk,
                 "RowKey": self._row_key(s3_key),
                 "Status": "processing",
+                "UpdatedAt": datetime.now(timezone.utc).isoformat(),
             },
             mode="merge",
         )
@@ -224,6 +290,8 @@ class FileTrackingStore:
         ingestion_time: str,
         row_count: int,
         metadata_path: str,
+        source_etag: str = "",
+        file_size: int | None = None,
     ) -> None:
         """Update tracking entities to status ``completed`` with full metadata.
 
@@ -243,31 +311,37 @@ class FileTrackingStore:
             ingestion_time: ISO-8601 timestamp when the file was stored.
             row_count: Newline count from streaming upload.
             metadata_path: ADLS path of the accompanying ``metadata.json``.
+            source_etag: Normalized S3 ETag of the source at download time
+                (empty if it could not be determined). With *file_size* this
+                is the content half of the idempotency key (Constitution VI).
+            file_size: Bytes written for this version.
         """
         client = await self._get_client()
         pk = self._partition_key(site_id)
         completed_at = datetime.now(timezone.utc).isoformat()
+        versioned: dict[str, Any] = {
+            "PartitionKey": pk,
+            "RowKey": self._versioned_row_key(s3_key, version),
+            "S3Key": s3_key,
+            "FileName": PurePosixPath(s3_key).name,
+            "Category": category,
+            "Version": version,
+            "Status": "completed",
+            "CompletedAt": completed_at,
+            "StoragePath": storage_path,
+            "FileHash": file_hash,
+            "IngestionId": ingestion_id,
+            "SourceUrl": source_url,
+            "IngestionTime": ingestion_time,
+            "RowCount": row_count,
+            "MetadataPath": metadata_path,
+        }
+        if source_etag:
+            versioned["SourceEtag"] = source_etag
+        if file_size is not None:
+            versioned["FileSize"] = file_size
         # Versioned entity — full metadata record
-        await client.upsert_entity(
-            {
-                "PartitionKey": pk,
-                "RowKey": self._versioned_row_key(s3_key, version),
-                "S3Key": s3_key,
-                "FileName": PurePosixPath(s3_key).name,
-                "Category": category,
-                "Version": version,
-                "Status": "completed",
-                "CompletedAt": completed_at,
-                "StoragePath": storage_path,
-                "FileHash": file_hash,
-                "IngestionId": ingestion_id,
-                "SourceUrl": source_url,
-                "IngestionTime": ingestion_time,
-                "RowCount": row_count,
-                "MetadataPath": metadata_path,
-            },
-            mode="merge",
-        )
+        await client.upsert_entity(versioned, mode="merge")
         # Base entity — update status + LastModified so get_unprocessed_files works
         await client.upsert_entity(
             {
@@ -275,6 +349,46 @@ class FileTrackingStore:
                 "RowKey": self._row_key(s3_key),
                 "Status": "completed",
                 "CompletedAt": completed_at,
+            },
+            mode="merge",
+        )
+
+    async def mark_completed_duplicate(
+        self,
+        site_id: int,
+        s3_key: str,
+        existing_version: int,
+        attempted_version: int | None = None,
+    ) -> None:
+        """Mark the file completed without a new version.
+
+        Used when the source is byte-identical to *existing_version*: only the
+        base entity changes (status + pointer to the existing version), so no
+        versioned row or bronze blob is created and nothing is overwritten.
+        If *attempted_version* is given (the worker had already called
+        ``mark_processing`` for it), that row is closed out as ``duplicate``
+        rather than left ``processing``; ``get_versions`` ignores it.
+        """
+        client = await self._get_client()
+        if attempted_version is not None:
+            await client.upsert_entity(
+                {
+                    "PartitionKey": self._partition_key(site_id),
+                    "RowKey": self._versioned_row_key(s3_key, attempted_version),
+                    "S3Key": s3_key,
+                    "Version": attempted_version,
+                    "Status": "duplicate",
+                    "DuplicateOfVersion": existing_version,
+                },
+                mode="merge",
+            )
+        await client.upsert_entity(
+            {
+                "PartitionKey": self._partition_key(site_id),
+                "RowKey": self._row_key(s3_key),
+                "Status": "completed",
+                "CompletedAt": datetime.now(timezone.utc).isoformat(),
+                "DuplicateOfVersion": existing_version,
             },
             mode="merge",
         )
