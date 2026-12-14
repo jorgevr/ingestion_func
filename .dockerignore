@@ -30,6 +30,15 @@ __azurite_db_*.json
 .ruff_cache/
 src/.ruff_cache/
 
-# Tests
+# Not needed at runtime (the Dockerfile copies only function_app.py, host.json,
+# requirements.txt, src/ and schemas/)
 tests/
 specs/
+docs/
+scripts/
+.github/
+azurite-data/
+AzuriteConfig
+__azurite_db_*
+*.md
+!schemas/README.md
