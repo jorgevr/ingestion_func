@@ -87,6 +87,21 @@ per site: `7333:_dc_` leaves out site 7333's DC files (about 22 GB of the
 5-minute data) and no other site's. Both settings are read on each dispatcher
 run.
 
+Both settings are in `.env.example` (`PVDAQ_HISTORICAL_SITE_IDS=9068,9069,2107,2105,7333:5_min`,
+`PVDAQ_HISTORICAL_EXCLUDE_FILES=7333:_dc_`).
+
+### Building the image
+
+```bash
+docker build -t ingestion-func:local .
+```
+
+Python packages are installed into `.python_packages/lib/site-packages` in the
+build stage and copied to `/home/site/wwwroot/.python_packages`, where the Azure
+Functions Python worker looks; the image holds only `function_app.py`,
+`host.json`, `requirements.txt`, `src/` and `schemas/` (including
+`schemas/contracts/`).
+
 ## Quick Start
 
 ```bash
