@@ -63,6 +63,11 @@ class HistoricalConfig:
         default_factory=dict
     )
 
+    # A file whose latest status is queued/processing is "in flight" and is not
+    # re-enqueued by the dispatcher until its last update is older than this
+    # many minutes (PVDAQ_HISTORICAL_STALE_AFTER_MINUTES).
+    pvdaq_historical_stale_after_minutes: int = 60
+
 
 # Required only when ServiceBusConnection (connection string) is not set
 _REQUIRED_WHEN_NO_CONN_STR: list[str] = [
@@ -172,6 +177,23 @@ def _validate_mapping_version(value: str) -> str:
     return value
 
 
+def _parse_stale_after_minutes(raw: str | None) -> int:
+    """Parse ``PVDAQ_HISTORICAL_STALE_AFTER_MINUTES``: integer >= 1, default 60."""
+    if raw is None or raw.strip() == "":
+        return 60
+    try:
+        value = int(raw.strip())
+    except ValueError as exc:
+        raise ConfigurationError(
+            f"PVDAQ_HISTORICAL_STALE_AFTER_MINUTES must be an integer >= 1, got: {raw!r}"
+        ) from exc
+    if value < 1:
+        raise ConfigurationError(
+            f"PVDAQ_HISTORICAL_STALE_AFTER_MINUTES must be an integer >= 1, got: {raw!r}"
+        )
+    return value
+
+
 _HISTORICAL_REQUIRED_SETTINGS: list[str] = [
     "PVDAQ_HISTORICAL_SITE_IDS",
     "PVDAQ_HISTORICAL_CRON_SCHEDULE",
@@ -253,4 +275,7 @@ def load_historical_config() -> HistoricalConfig:
         schema_version_pvdaq=os.environ.get("SCHEMA_VERSION_PVDAQ", "v1").strip(),
         pvdaq_historical_site_folders=site_folders,
         pvdaq_historical_exclude_files=exclude_files,
+        pvdaq_historical_stale_after_minutes=_parse_stale_after_minutes(
+            os.environ.get("PVDAQ_HISTORICAL_STALE_AFTER_MINUTES")
+        ),
     )

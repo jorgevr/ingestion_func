@@ -19,7 +19,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -42,7 +42,12 @@ from azure.servicebus.exceptions import (
 )
 from jsonschema import Draft202012Validator, ValidationError
 
-from src.adls_store import AdlsCommitContentionError, AdlsStore
+from src.adls_store import (
+    AdlsCommitContentionError,
+    AdlsDuplicateContentError,
+    AdlsStore,
+    SourceFingerprint,
+)
 from src.cloudevents_envelope import EnvelopeValidationError, build_dataset_envelope
 from src.config import load_historical_config
 from src.file_tracking_store import FileTrackingStore
@@ -337,7 +342,9 @@ async def historical_dispatcher(timer: func.TimerRequest) -> None:
 
     For each configured site:
     1. List CSV files via S3 ListObjectsV2
-    2. Filter to new/changed files via FileTrackingStore
+    2. Filter to new/changed files via FileTrackingStore (files still
+       ``queued``/``processing`` are skipped unless stale — the worker's own
+       size/ETag guard is the authoritative duplicate defence)
     3. Enqueue a work-item message per unprocessed file (mark_queued before send)
     """
     correlation_id = str(uuid4())
@@ -393,7 +400,14 @@ async def historical_dispatcher(timer: func.TimerRequest) -> None:
 
             stats.datasets_discovered += len(discovered)
 
-            unprocessed = await tracker.get_unprocessed_files(site_id, discovered)
+            unprocessed = await tracker.get_unprocessed_files(
+                site_id,
+                discovered,
+                stale_after=timedelta(
+                    minutes=config.pvdaq_historical_stale_after_minutes
+                ),
+                log=logger,
+            )
             if not unprocessed:
                 logger.info(
                     "Site %d: all %d files already processed", site_id, len(discovered)
@@ -619,6 +633,50 @@ async def historical_worker(msg: func.ServiceBusMessage) -> None:
             existing_versions = await tracker.get_versions(site_id, s3_key)
             version = max(existing_versions, default=0) + 1
 
+            # Duplicate guard (Constitution VI: identity = source identity +
+            # content). The work item carries no size/ETag (its schema is a
+            # shared contract), so HEAD the source. Anything but a real
+            # SourceFingerprint (HEAD failed) means "unknown".
+            head = await adls.head_source(source_url)
+            fingerprint = head if isinstance(head, SourceFingerprint) else None
+            previous: dict | None = None
+            if existing_versions:
+                previous = await tracker.get_version_record(
+                    site_id, s3_key, max(existing_versions)
+                )
+            previous_etag = (previous or {}).get("SourceEtag") or ""
+            if (
+                fingerprint is not None
+                and previous is not None
+                and previous_etag == fingerprint.etag
+                and previous.get("FileSize") == fingerprint.size
+            ):
+                logger.info(
+                    "duplicate_skipped — s3_key=%s, version=%d, "
+                    "size=%d, etag=%s, correlation_id=%s",
+                    s3_key,
+                    max(existing_versions),
+                    fingerprint.size,
+                    fingerprint.etag,
+                    correlation_id,
+                )
+                await tracker.mark_completed_duplicate(
+                    site_id, s3_key, max(existing_versions)
+                )
+                return
+            # Versions written before ETags were recorded: compare content
+            # after streaming, before the blob is committed.
+            legacy_hash = (
+                (previous or {}).get("FileHash") or ""
+                if previous is not None and not previous_etag
+                else ""
+            )
+            upload_extra: dict = {}
+            if fingerprint is not None:
+                upload_extra["source_etag"] = fingerprint.etag
+            if legacy_hash:
+                upload_extra["skip_commit_if_sha256"] = legacy_hash
+
             ingestion_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             adls_path = _adls_path(site_id, category, ingestion_date, version)
             meta_path = _metadata_path(site_id, category, ingestion_date)
@@ -626,11 +684,31 @@ async def historical_worker(msg: func.ServiceBusMessage) -> None:
             await tracker.mark_processing(site_id, s3_key, version)
 
             # Stream S3 → ADLS: one-pass, ~4 MiB memory, returns (bytes, sha256, newlines)
-            bytes_written, file_hash, row_count = await adls.stream_upload(
-                source_url=source_url,
-                file_path=adls_path,
-                s3_key=s3_key,
-            )
+            try:
+                bytes_written, file_hash, row_count = await adls.stream_upload(
+                    source_url=source_url,
+                    file_path=adls_path,
+                    s3_key=s3_key,
+                    **upload_extra,
+                )
+            except AdlsDuplicateContentError as dup:
+                # Nothing was committed to bronze; no metadata, no event.
+                logger.warning(
+                    "duplicate_after_download — s3_key=%s, version=%d, "
+                    "bytes=%d, sha256=%s, correlation_id=%s",
+                    s3_key,
+                    max(existing_versions),
+                    dup.bytes_read,
+                    dup.sha256,
+                    correlation_id,
+                )
+                await tracker.mark_completed_duplicate(
+                    site_id,
+                    s3_key,
+                    max(existing_versions),
+                    attempted_version=version,
+                )
+                return
             stats.datasets_downloaded = 1
             stats.datasets_stored = 1
 
@@ -751,6 +829,8 @@ async def historical_worker(msg: func.ServiceBusMessage) -> None:
                 ingestion_time=ingestion_time,
                 row_count=row_count,
                 metadata_path=meta_path,
+                source_etag=fingerprint.etag if fingerprint else "",
+                file_size=bytes_written,
             )
 
         logger.info(
