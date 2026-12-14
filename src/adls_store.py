@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json as _json
 import logging
+from dataclasses import dataclass
 from types import TracebackType
 from typing import Self
 
@@ -93,6 +94,43 @@ def _block_id(index: int) -> str:
     return f"{index:032d}"
 
 
+@dataclass(frozen=True)
+class SourceFingerprint:
+    """Size and normalized ETag of a source object (from a HEAD request)."""
+
+    size: int
+    etag: str
+
+
+def normalize_etag(raw: str | None) -> str:
+    """Strip the weak prefix and surrounding quotes from an HTTP ETag.
+
+    Blob metadata values and tracking-entity comparisons use this form so the
+    quoted header form never leaks into storage.
+    """
+    if not raw:
+        return ""
+    value = raw.strip()
+    if value.startswith("W/"):
+        value = value[2:]
+    return value.strip('"')
+
+
+class AdlsDuplicateContentError(AdlsUploadError):
+    """The streamed bytes hash to the caller's ``skip_commit_if_sha256``.
+
+    Raised *before* ``commit_block_list``, so no blob is made visible: the
+    staged blocks are never committed and Azure discards them. Carries what
+    was streamed so the caller can log it. Not transient — a retry would
+    stream the same bytes again.
+    """
+
+    def __init__(self, message: str, bytes_read: int, sha256: str) -> None:
+        super().__init__(message)
+        self.bytes_read = bytes_read
+        self.sha256 = sha256
+
+
 class AdlsStore:
     """Streams a remote file into ADLS Gen2 (Blob API) with incremental SHA-256 hashing.
 
@@ -140,6 +178,45 @@ class AdlsStore:
                     credential=self._credential,
                 )
         return self._service_client
+
+    async def head_source(
+        self,
+        source_url: str,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> SourceFingerprint | None:
+        """HEAD *source_url* and return its size and ETag, or ``None``.
+
+        Best-effort by design: any failure (network, non-2xx, missing
+        headers) returns ``None`` and the caller falls back to the
+        post-download hash comparison — a flaky HEAD must never fail or
+        block ingestion.
+        """
+        owns_http = http_client is None
+        if http_client is None:
+            http_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(30.0), follow_redirects=True
+            )
+        try:
+            response = await http_client.head(source_url)
+            if response.status_code >= 400:
+                logger.warning(
+                    "HEAD %s returned %d — no source fingerprint",
+                    source_url,
+                    response.status_code,
+                )
+                return None
+            etag = normalize_etag(response.headers.get("etag"))
+            length = response.headers.get("content-length")
+            if not etag or length is None or not length.isdigit():
+                logger.warning("HEAD %s lacked ETag/Content-Length", source_url)
+                return None
+            return SourceFingerprint(size=int(length), etag=etag)
+        except Exception as exc:
+            logger.warning("HEAD %s failed: %s", source_url, exc)
+            return None
+        finally:
+            if owns_http:
+                await http_client.aclose()
 
     async def blob_url(self, file_path: str) -> str:
         """Return the blob's canonical URL, as built by the SDK — not hand-assembled.
@@ -209,6 +286,7 @@ class AdlsStore:
         file_path: str,
         s3_key: str,
         block_ids: list[str],
+        source_etag: str = "",
     ) -> None:
         """Atomically commit the block list — the race-proof half of the
         identity guard (``_check_no_identity_collision`` is the cheap,
@@ -246,6 +324,9 @@ class AdlsStore:
         of exhausting attempts silently or misclassifying the failure as a
         deterministic identity conflict.
         """
+        blob_metadata = {"s3_key": s3_key}
+        if source_etag:
+            blob_metadata["source_etag"] = source_etag
         for attempt in range(_MAX_COMMIT_ATTEMPTS):
             try:
                 props = await blob_client.get_blob_properties()
@@ -280,7 +361,7 @@ class AdlsStore:
 
             try:
                 await blob_client.commit_block_list(
-                    block_ids, metadata={"s3_key": s3_key}, **commit_kwargs
+                    block_ids, metadata=blob_metadata, **commit_kwargs
                 )
                 return
             except (ResourceExistsError, ResourceModifiedError) as exc:
@@ -311,6 +392,8 @@ class AdlsStore:
         file_path: str,
         s3_key: str,
         http_client: httpx.AsyncClient | None = None,
+        source_etag: str = "",
+        skip_commit_if_sha256: str = "",
     ) -> tuple[int, str, int]:
         """Stream a remote file into ADLS Gen2 as a block blob.
 
@@ -345,6 +428,12 @@ class AdlsStore:
                 derived from a non-unique category string). Recorded in the
                 blob's metadata and used as the identity-collision guard.
             http_client: Optional ``httpx.AsyncClient`` for testability.
+            source_etag: Normalized source ETag, recorded in the blob's
+                ``source_etag`` metadata on commit so future duplicate
+                checks can compare against it.
+            skip_commit_if_sha256: When set and the streamed bytes hash to
+                this value, the block list is *not* committed (no bronze
+                write) and ``AdlsDuplicateContentError`` is raised.
 
         Returns:
             A ``(bytes_written, sha256_hex, newline_count)`` tuple.
@@ -393,13 +482,21 @@ class AdlsStore:
                     block_ids.append(block_id)
                     offset += len(chunk)
 
+            file_hash = hasher.hexdigest()
+            if skip_commit_if_sha256 and file_hash == skip_commit_if_sha256:
+                raise AdlsDuplicateContentError(
+                    f"Content of {source_url} is identical to the previous "
+                    f"version (sha256={file_hash[:16]}) — not committing",
+                    bytes_read=offset,
+                    sha256=file_hash,
+                )
+
             # Commit — this is the single point at which the blob becomes
             # visible — atomically guarded against a different s3_key
             # already occupying this path (see _commit_with_identity_guard).
             await self._commit_with_identity_guard(
-                blob_client, file_path, s3_key, block_ids
+                blob_client, file_path, s3_key, block_ids, source_etag
             )
-            file_hash = hasher.hexdigest()
 
             logger.debug(
                 "Uploaded %d bytes to %s/%s (sha256=%s, rows~=%d)",
